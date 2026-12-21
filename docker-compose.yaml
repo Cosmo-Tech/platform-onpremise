@@ -1,0 +1,142 @@
+services:
+  k3s-server:
+    image: ${K3S_IMAGE}
+    container_name: k3s-server
+    hostname: k3s-server
+    restart: unless-stopped
+    command:
+      - server
+      - --tls-san=k3s-server
+      - --tls-san=localhost
+      - --tls-san=127.0.0.1
+      - --tls-san=${CLUSTER_IP}
+      - --tls-san=${CLUSTER_NAME}.${CLUSTER_DOMAIN}
+      - --node-ip=172.28.0.10
+      - --disable=traefik
+    privileged: true
+    environment:
+      - K3S_TOKEN=${K3S_TOKEN}
+      - K3S_KUBECONFIG_OUTPUT=/output/kubeconfig.yaml
+      - K3S_KUBECONFIG_MODE=666
+      - CLUSTER_NAME=${CLUSTER_NAME}
+      - CLUSTER_IP=${CLUSTER_IP}
+    volumes:
+      - k3s-server-data:/var/lib/rancher/k3s
+      - k3s-server-node:/etc/rancher/node
+      - ./kubeconfig:/output # kubeconfig file will be stored here
+    ports:
+      - "6443:6443" # Kubernetes API
+      - "80:80"     # HTTP Ingress
+      - "443:443"   # HTTPS Ingress
+    networks:
+      k3s-net:
+        ipv4_address: 172.28.0.10
+    post_start:
+      - command:
+          - /bin/sh
+          - -c
+          - |
+            chmod 777 /output
+            until grep -q 'server: https://127.0.0.1:6443' /output/kubeconfig.yaml 2>/dev/null; do
+              sleep 1
+            done
+            sleep 5
+            sed -i "s|default|$CLUSTER_NAME|" /output/kubeconfig.yaml
+            sed -i "s|127.0.0.1|$CLUSTER_IP|" /output/kubeconfig.yaml
+
+  # # cosmotech.com/system
+  # k3s-agent-system:
+  #   image: ${K3S_IMAGE}
+  #   container_name: k3s-agent-system
+  #   hostname: k3s-agent-system
+  #   restart: unless-stopped
+  #   command:
+  #     - agent
+  #     - --node-ip=172.28.0.13
+  #     - --node-taint=vendor=cosmotech:NoSchedule
+  #     - --node-label=cosmotech.com/tier=system
+  #   privileged: true
+  #   environment:
+  #     - K3S_URL=https://k3s-server:6443
+  #     - K3S_TOKEN=${K3S_TOKEN}
+  #   volumes:
+  #     - k3s-agent-system-data:/var/lib/rancher/k3s
+  #     - k3s-agent-system-node:/etc/rancher/node
+  #   networks:
+  #     k3s-net:
+  #       ipv4_address: 172.28.0.13
+  #   depends_on:
+  #     - k3s-server
+
+
+  # cosmotech.com/services
+  k3s-agent-services:
+    image: ${K3S_IMAGE}
+    container_name: k3s-agent-services
+    hostname: k3s-agent-services
+    restart: unless-stopped
+    command:
+      - agent
+      - --node-ip=172.28.0.11
+      - --node-taint=vendor=cosmotech:NoSchedule
+      - --node-label=cosmotech.com/tier=services
+    privileged: true
+    environment:
+      - K3S_URL=https://k3s-server:6443
+      - K3S_TOKEN=${K3S_TOKEN}
+    volumes:
+      - k3s-agent-services-data:/var/lib/rancher/k3s
+      - k3s-agent-services-node:/etc/rancher/node
+    networks:
+      k3s-net:
+        ipv4_address: 172.28.0.11
+    depends_on:
+      - k3s-server
+
+
+  # cosmotech.com/compute
+  k3s-agent-compute:
+    image: ${K3S_IMAGE}
+    container_name: k3s-agent-compute
+    hostname: k3s-agent-compute
+    restart: unless-stopped
+    command:
+      - agent
+      - --node-ip=172.28.0.12
+      - --node-taint=vendor=cosmotech:NoSchedule
+      - --node-label=cosmotech.com/tier=compute
+      - --node-label=cosmotech.com/size=basic
+    privileged: true
+    environment:
+      - K3S_URL=https://k3s-server:6443
+      - K3S_TOKEN=${K3S_TOKEN}
+    volumes:
+      - k3s-agent-compute-data:/var/lib/rancher/k3s
+      - k3s-agent-compute-node:/etc/rancher/node
+    networks:
+      k3s-net:
+        ipv4_address: 172.28.0.12
+    depends_on:
+      - k3s-server
+
+
+volumes:
+  k3s-server-data:
+  k3s-server-node:
+
+  # k3s-agent-system-data:
+  # k3s-agent-system-node:
+
+  k3s-agent-services-data:
+  k3s-agent-services-node:
+
+  k3s-agent-compute-data:
+  k3s-agent-compute-node:
+
+
+networks:
+  k3s-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
