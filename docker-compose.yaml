@@ -13,6 +13,7 @@ services:
       - --tls-san=${CLUSTER_NAME}.${CLUSTER_DOMAIN}
       - --node-ip=172.28.0.10
       - --disable=traefik
+      - --default-local-storage-path=/opt/k3s/local-path-provisioner
     privileged: true
     environment:
       - K3S_TOKEN=${K3S_TOKEN}
@@ -24,6 +25,7 @@ services:
       - k3s-server-data:/var/lib/rancher/k3s
       - k3s-server-node:/etc/rancher/node
       - ./kubeconfig:/output # kubeconfig file will be stored here
+      - /opt/k3s/local-path-provisioner:/opt/k3s/local-path-provisioner
     ports:
       - "6443:6443" # Kubernetes API
       - "80:80"     # HTTP Ingress
@@ -62,6 +64,7 @@ services:
   #   volumes:
   #     - k3s-agent-system-data:/var/lib/rancher/k3s
   #     - k3s-agent-system-node:/etc/rancher/node
+  #     - /opt/k3s/local-path-provisioner:/opt/k3s/local-path-provisioner
   #   networks:
   #     k3s-net:
   #       ipv4_address: 172.28.0.13
@@ -87,6 +90,7 @@ services:
     volumes:
       - k3s-agent-services-data:/var/lib/rancher/k3s
       - k3s-agent-services-node:/etc/rancher/node
+      - /opt/k3s/local-path-provisioner:/opt/k3s/local-path-provisioner
     networks:
       k3s-net:
         ipv4_address: 172.28.0.11
@@ -113,11 +117,59 @@ services:
     volumes:
       - k3s-agent-compute-data:/var/lib/rancher/k3s
       - k3s-agent-compute-node:/etc/rancher/node
+      - /opt/k3s/local-path-provisioner:/opt/k3s/local-path-provisioner
     networks:
       k3s-net:
         ipv4_address: 172.28.0.12
     depends_on:
       - k3s-server
+
+  # DNS records & DNS01 challenge
+  dns-bootstrap:
+    image: ${DNS_CLI_IMAGE}
+    container_name: dns-bootstrap
+    restart: "no"
+    env_file:
+      - .env
+    environment:
+      - KUBECONFIG=/kubeconfig/kubeconfig.yaml
+      - KUBE_SERVER=https://k3s-server:6443
+    volumes:
+      - ./kubeconfig:/kubeconfig:ro
+      - ./scripts/dns:/scripts/dns:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+
+        if ! command -v kubectl >/dev/null 2>&1; then
+          case "$$K3S_IMAGE" in
+            *:*) ;;
+            *) echo "error: K3S_IMAGE has no version tag: $$K3S_IMAGE" >&2; exit 1 ;;
+          esac
+          kubectl_ver="v$$(printf '%s' "$$K3S_IMAGE" | sed 's|.*:||' | sed 's|-.*||' | sed 's|^v||')"
+          case "$$(uname -m)" in
+            x86_64|amd64) kube_arch="amd64" ;;
+            aarch64|arm64) kube_arch="arm64" ;;
+            *) echo "error: unsupported architecture: $$(uname -m)" >&2; exit 1 ;;
+          esac
+          echo "[dns-bootstrap] installing kubectl $$kubectl_ver..."
+          curl -fsSL "https://dl.k8s.io/release/$${kubectl_ver}/bin/linux/$${kube_arch}/kubectl" -o /usr/local/bin/kubectl
+          chmod +x /usr/local/bin/kubectl
+        fi
+
+        echo "[dns-bootstrap] waiting for K3s API on $$KUBE_SERVER..."
+        until [ -s "$$KUBECONFIG" ] && kubectl --server="$$KUBE_SERVER" get nodes >/dev/null 2>&1; do
+          sleep 2
+        done
+
+        exec /bin/sh /scripts/dns/entrypoint.sh
+    networks:
+      - k3s-net
+    depends_on:
+      - k3s-server
+
 
 
 volumes:
