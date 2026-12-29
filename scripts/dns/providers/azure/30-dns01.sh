@@ -13,19 +13,18 @@ if [ -f "$AUTH_MODE_FILE" ]; then
     azure_auth_mode=$(cat "$AUTH_MODE_FILE")
 fi
 
-EXISTING_CLIENT_ID=$(get_kube_secret_key "client-id")
-EXISTING_SECRET=$(get_kube_secret_key "client-secret")
+EXISTING_CLIENT_ID=$(get_kube_secret_key "AZURE_CLIENT_ID")
+EXISTING_SECRET=$(get_kube_secret_key "AZURE_CLIENT_SECRET")
 
 if [ "$azure_auth_mode" = "sp" ] && [ -n "$EXISTING_CLIENT_ID" ] && [ -n "$EXISTING_SECRET" ]; then
     log "DNS01 Service Principal already active. Ensuring Kubernetes secret metadata..."
     apply_kube_secret \
-        --from-literal=provider="azure" \
-        --from-literal=client-id="$EXISTING_CLIENT_ID" \
-        --from-literal=client-secret="$EXISTING_SECRET" \
-        --from-literal=domain-zone="$CLUSTER_DOMAIN" \
-        --from-literal=domain-zone-rg="$AZURE_DNS_ZONE_RG" \
-        --from-literal=subscription-id="$AZURE_SUBSCRIPTION_ID" \
-        --from-literal=tenant-id="$AZURE_TENANT_ID"
+        --from-literal=provider="azuredns" \
+        --from-literal=AZURE_CLIENT_ID="$EXISTING_CLIENT_ID" \
+        --from-literal=AZURE_CLIENT_SECRET="$EXISTING_SECRET" \
+        --from-literal=AZURE_RESOURCE_GROUP="$AZURE_DNS_ZONE_RG" \
+        --from-literal=AZURE_SUBSCRIPTION_ID="$AZURE_SUBSCRIPTION_ID" \
+        --from-literal=AZURE_TENANT_ID="$AZURE_TENANT_ID"
 
     exit 0
 fi
@@ -62,13 +61,12 @@ else
 fi
 
 apply_kube_secret \
-    --from-literal=provider="azure" \
-    --from-literal=client-id="$APP_ID" \
-    --from-literal=client-secret="$CLIENT_SECRET" \
-    --from-literal=domain-zone="$CLUSTER_DOMAIN" \
-    --from-literal=domain-zone-rg="$AZURE_DNS_ZONE_RG" \
-    --from-literal=subscription-id="$AZURE_SUBSCRIPTION_ID" \
-    --from-literal=tenant-id="$AZURE_TENANT_ID"
+    --from-literal=provider="azuredns" \
+    --from-literal=AZURE_CLIENT_ID="$APP_ID" \
+    --from-literal=AZURE_CLIENT_SECRET="$CLIENT_SECRET" \
+    --from-literal=AZURE_RESOURCE_GROUP="$AZURE_DNS_ZONE_RG" \
+    --from-literal=AZURE_SUBSCRIPTION_ID="$AZURE_SUBSCRIPTION_ID" \
+    --from-literal=AZURE_TENANT_ID="$AZURE_TENANT_ID"
 
 log "Azure DNS01 bootstrap completed."
 

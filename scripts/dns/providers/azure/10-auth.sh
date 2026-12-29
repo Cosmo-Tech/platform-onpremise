@@ -9,8 +9,8 @@ mkdir -p "$AZURE_CONFIG_DIR"
 
 AUTH_MODE_FILE="${AZURE_CONFIG_DIR}/.auth_mode"
 
-EXISTING_CLIENT_ID=$(get_kube_secret_key "client-id")
-EXISTING_SECRET=$(get_kube_secret_key "client-secret")
+EXISTING_CLIENT_ID=$(get_kube_secret_key "AZURE_CLIENT_ID")
+EXISTING_SECRET=$(get_kube_secret_key "AZURE_CLIENT_SECRET")
 
 azure_auth_mode=""
 

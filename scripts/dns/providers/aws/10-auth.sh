@@ -10,8 +10,8 @@ export AWS_CONFIG_FILE="${AWS_CACHE}/config"
 export AWS_SHARED_CREDENTIALS_FILE="${AWS_CACHE}/credentials"
 AUTH_MODE_FILE="${AWS_CACHE}/.auth_mode"
 
-EXISTING_AK=$(get_kube_secret_key "access-key-id")
-EXISTING_SK=$(get_kube_secret_key "secret-access-key")
+EXISTING_AK=$(get_kube_secret_key "AWS_ACCESS_KEY_ID")
+EXISTING_SK=$(get_kube_secret_key "AWS_SECRET_ACCESS_KEY")
 
 aws_auth_mode=""
 

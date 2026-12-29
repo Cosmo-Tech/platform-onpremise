@@ -15,18 +15,17 @@ if [ -f "$AUTH_MODE_FILE" ]; then
     aws_auth_mode=$(cat "$AUTH_MODE_FILE")
 fi
 
-EXISTING_AK=$(get_kube_secret_key "access-key-id")
-EXISTING_SK=$(get_kube_secret_key "secret-access-key")
+EXISTING_AK=$(get_kube_secret_key "AWS_ACCESS_KEY_ID")
+EXISTING_SK=$(get_kube_secret_key "AWS_SECRET_ACCESS_KEY")
 
 if [ "$aws_auth_mode" = "iam_dns" ] && [ -n "$EXISTING_AK" ] && [ -n "$EXISTING_SK" ]; then
     log "DNS01 IAM key already active. Ensuring Kubernetes secret metadata..."
     apply_kube_secret \
-        --from-literal=provider="aws" \
-        --from-literal=access-key-id="$EXISTING_AK" \
-        --from-literal=secret-access-key="$EXISTING_SK" \
-        --from-literal=region="$AWS_DEFAULT_REGION" \
-        --from-literal=hosted-zone-id="$AWS_HOSTED_ZONE_ID" \
-        --from-literal=domain-zone="$CLUSTER_DOMAIN"
+        --from-literal=provider="route53" \
+        --from-literal=AWS_ACCESS_KEY_ID="$EXISTING_AK" \
+        --from-literal=AWS_SECRET_ACCESS_KEY="$EXISTING_SK" \
+        --from-literal=AWS_REGION="$AWS_DEFAULT_REGION" \
+        --from-literal=AWS_HOSTED_ZONE_ID="$AWS_HOSTED_ZONE_ID"
 
     exit 0
 fi
@@ -80,12 +79,11 @@ ACCESS_KEY_ID=$(printf '%s' "$CREDS" | awk '{print $1}')
 SECRET_ACCESS_KEY=$(printf '%s' "$CREDS" | awk '{print $2}')
 
 apply_kube_secret \
-    --from-literal=provider="aws" \
-    --from-literal=access-key-id="$ACCESS_KEY_ID" \
-    --from-literal=secret-access-key="$SECRET_ACCESS_KEY" \
-    --from-literal=region="$AWS_DEFAULT_REGION" \
-    --from-literal=hosted-zone-id="$AWS_HOSTED_ZONE_ID" \
-    --from-literal=domain-zone="$CLUSTER_DOMAIN"
+    --from-literal=provider="route53" \
+    --from-literal=AWS_ACCESS_KEY_ID="$ACCESS_KEY_ID" \
+    --from-literal=AWS_SECRET_ACCESS_KEY="$SECRET_ACCESS_KEY" \
+    --from-literal=AWS_REGION="$AWS_DEFAULT_REGION" \
+    --from-literal=AWS_HOSTED_ZONE_ID="$AWS_HOSTED_ZONE_ID"
 
 log "AWS Route53 DNS01 bootstrap completed."
 
