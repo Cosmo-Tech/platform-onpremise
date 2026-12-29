@@ -138,6 +138,7 @@ services:
   dns-bootstrap:
     image: ${DNS_CLI_IMAGE}
     container_name: dns-bootstrap
+    user: "0:0"
     restart: "no"
     stdin_open: true
     tty: true
