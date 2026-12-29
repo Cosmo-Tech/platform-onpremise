@@ -27,6 +27,11 @@ resource "kubernetes_persistent_volume" "pv" {
     access_modes       = ["ReadWriteOnce"]
     storage_class_name = var.storage_class_name
 
+    claim_ref {
+      namespace = var.namespace
+      name      = local.pvc_name
+    }
+
     dynamic "persistent_volume_source" {
       for_each = var.persistence_type == "longhorn" ? [1] : []
       content {
