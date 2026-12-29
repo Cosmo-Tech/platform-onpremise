@@ -58,9 +58,9 @@ resource "kubernetes_persistent_volume" "pv" {
         required {
           node_selector_term {
             match_expressions {
-              key      = "kubernetes.io/hostname"
+              key      = "kubernetes.io/os"
               operator = "In"
-              values   = [local.target_node_name]
+              values   = ["linux"]
             }
           }
         }
