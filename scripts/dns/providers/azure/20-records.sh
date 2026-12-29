@@ -1,18 +1,17 @@
 #!/bin/sh
 set -eu
 
-: "${AWS_ACCESS_KEY_ID:?Missing AWS_ACCESS_KEY_ID}"
-: "${AWS_SECRET_ACCESS_KEY:?Missing AWS_SECRET_ACCESS_KEY}"
 : "${AWS_DEFAULT_REGION:?Missing AWS_DEFAULT_REGION}"
 : "${AWS_HOSTED_ZONE_ID:?Missing AWS_HOSTED_ZONE_ID}"
-: "${CLUSTER_NAME:?Missing CLUSTER_NAME}"
-: "${CLUSTER_DOMAIN:?Missing CLUSTER_DOMAIN}"
-: "${CLUSTER_IP:?Missing CLUSTER_IP}"
+
+AWS_CACHE="${DNS_CACHE_DIR:-/tmp}/aws"
+export AWS_DEFAULT_REGION
+export AWS_CONFIG_FILE="${AWS_CACHE}/config"
+export AWS_SHARED_CREDENTIALS_FILE="${AWS_CACHE}/credentials"
 
 FQDN="${CLUSTER_NAME}.${CLUSTER_DOMAIN}"
 
-printf '[dns-records] Converging AWS Route53 A records (%s & *.%s -> %s)...\n' \
-    "$FQDN" "$FQDN" "$CLUSTER_IP"
+log "Converging AWS Route53 A records (${FQDN} & *.${FQDN} -> ${CLUSTER_IP})..."
 
 CHANGE_BATCH="/tmp/route53-batch.json"
 cat > "$CHANGE_BATCH" <<EOF
@@ -45,5 +44,6 @@ aws route53 change-resource-record-sets \
     --change-batch "file://${CHANGE_BATCH}" >/dev/null
 rm -f "$CHANGE_BATCH"
 
-printf '[dns-records] AWS Route53 A records converged.\n'
+log "AWS Route53 A records converged."
+
 exit 0

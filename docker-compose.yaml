@@ -1,4 +1,6 @@
 services:
+
+  ## control-plane
   k3s-server:
     image: ${K3S_IMAGE}
     container_name: k3s-server
@@ -72,7 +74,7 @@ services:
   #     - k3s-server
 
 
-  # cosmotech.com/services
+  ## cosmotech.com/services
   k3s-agent-services:
     image: ${K3S_IMAGE}
     container_name: k3s-agent-services
@@ -98,7 +100,7 @@ services:
       - k3s-server
 
 
-  # cosmotech.com/compute
+  ## cosmotech.com/compute
   k3s-agent-compute:
     image: ${K3S_IMAGE}
     container_name: k3s-agent-compute
@@ -124,19 +126,31 @@ services:
     depends_on:
       - k3s-server
 
-  # DNS records & DNS01 challenge
+
+
+
+  ## ----------------------------------------------
+  ## INFRASTRUCTURE REQUIREMENTS
+  ## Used only at the first deploy
+  ## ----------------------------------------------
+
+  ## DNS records & DNS01 challenge
   dns-bootstrap:
     image: ${DNS_CLI_IMAGE}
     container_name: dns-bootstrap
     restart: "no"
+    stdin_open: true
+    tty: true
     env_file:
       - .env
     environment:
       - KUBECONFIG=/kubeconfig/kubeconfig.yaml
       - KUBE_SERVER=https://k3s-server:6443
+      - DNS_CACHE_DIR=/cli-cache
     volumes:
       - ./kubeconfig:/kubeconfig:ro
       - ./scripts/dns:/scripts/dns:ro
+      - dns-cli-cache:/cli-cache
     entrypoint:
       - /bin/sh
       - -c
@@ -184,6 +198,8 @@ volumes:
 
   k3s-agent-compute-data:
   k3s-agent-compute-node:
+
+  dns-cli-cache:
 
 
 networks:

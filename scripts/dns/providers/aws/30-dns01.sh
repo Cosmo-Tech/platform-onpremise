@@ -1,20 +1,34 @@
 #!/bin/sh
 set -eu
 
-: "${AZURE_ADMIN_CLIENT_ID:?Missing AZURE_ADMIN_CLIENT_ID}"
-: "${AZURE_ADMIN_CLIENT_SECRET:?Missing AZURE_ADMIN_CLIENT_SECRET}"
 : "${AZURE_TENANT_ID:?Missing AZURE_TENANT_ID}"
 : "${AZURE_SUBSCRIPTION_ID:?Missing AZURE_SUBSCRIPTION_ID}"
 : "${AZURE_DNS_ZONE_RG:?Missing AZURE_DNS_ZONE_RG}"
 
-if ! az account show >/dev/null 2>&1; then
-    log "Authenticating to Azure..."
-    az login --service-principal \
-        -u "$AZURE_ADMIN_CLIENT_ID" \
-        -p "$AZURE_ADMIN_CLIENT_SECRET" \
-        --tenant "$AZURE_TENANT_ID" >/dev/null
+export AZURE_CONFIG_DIR="${DNS_CACHE_DIR:-/tmp}/azure"
+AUTH_MODE_FILE="${AZURE_CONFIG_DIR}/.auth_mode"
+
+azure_auth_mode=""
+if [ -f "$AUTH_MODE_FILE" ]; then
+    azure_auth_mode=$(cat "$AUTH_MODE_FILE")
 fi
-az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
+EXISTING_CLIENT_ID=$(get_kube_secret_key "client-id")
+EXISTING_SECRET=$(get_kube_secret_key "client-secret")
+
+if [ "$azure_auth_mode" = "sp" ] && [ -n "$EXISTING_CLIENT_ID" ] && [ -n "$EXISTING_SECRET" ]; then
+    log "DNS01 Service Principal already active. Ensuring Kubernetes secret metadata..."
+    apply_kube_secret \
+        --from-literal=provider="azure" \
+        --from-literal=client-id="$EXISTING_CLIENT_ID" \
+        --from-literal=client-secret="$EXISTING_SECRET" \
+        --from-literal=domain-zone="$CLUSTER_DOMAIN" \
+        --from-literal=domain-zone-rg="$AZURE_DNS_ZONE_RG" \
+        --from-literal=subscription-id="$AZURE_SUBSCRIPTION_ID" \
+        --from-literal=tenant-id="$AZURE_TENANT_ID"
+
+    exit 0
+fi
 
 log "Converging Azure AD App Registration & DNS01 role..."
 SP_DISPLAY_NAME="${CLUSTER_NAME}-dns-challenge"
@@ -39,11 +53,8 @@ if [ -z "$EXISTING_ROLE" ]; then
         --scope "$ZONE_ID" >/dev/null
 fi
 
-EXISTING_CLIENT_ID=$(get_kube_secret_key "client-id")
-EXISTING_SECRET=$(get_kube_secret_key "client-secret")
-
 if [ -z "$EXISTING_SECRET" ] || [ "$EXISTING_CLIENT_ID" != "$APP_ID" ]; then
-    log "Resetting client secret for ${SP_DISPLAY_NAME}..."
+    log "Generating client secret for ${SP_DISPLAY_NAME}..."
     CLIENT_SECRET=$(az ad app credential reset --id "$APP_ID" --display-name "$SP_DISPLAY_NAME" --years 2 --query password -o tsv)
 else
     log "Reusing existing client secret from Kubernetes."
@@ -60,4 +71,5 @@ apply_kube_secret \
     --from-literal=tenant-id="$AZURE_TENANT_ID"
 
 log "Azure DNS01 bootstrap completed."
+
 exit 0

@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 KUBE_SECRET_NAME="dns01-challenge"
 KUBE_SECRET_NS="default"
-DNS_PROVIDER="${DNS_PROVIDER:-azure}"
+DNS_PROVIDER="${DNS_PROVIDER:-manual}"
 
 
 log() {
@@ -31,8 +31,10 @@ kctl() {
 b64_decode() {
     if command -v python3 >/dev/null 2>&1; then
         python3 -c 'import sys, base64; sys.stdout.write(base64.b64decode(sys.stdin.read().strip()).decode("utf-8"))'
-    else
+    elif command -v openssl >/dev/null 2>&1; then
         openssl base64 -d -A
+    else
+        base64 -d
     fi
 }
 
@@ -65,26 +67,28 @@ apply_kube_secret() {
 : "${CLUSTER_DOMAIN:?error: missing CLUSTER_DOMAIN}"
 
 PROVIDER_DIR="${SCRIPT_DIR}/providers/${DNS_PROVIDER}"
-RECORDS_SCRIPT="${PROVIDER_DIR}/records.sh"
-DNS01_SCRIPT="${PROVIDER_DIR}/dns01.sh"
+if [ ! -d "$PROVIDER_DIR" ]; then
+    err "provider directory not found: $PROVIDER_DIR"
+fi
 
-[ -f "$RECORDS_SCRIPT" ] || err "script not found: $RECORDS_SCRIPT"
-[ -f "$DNS01_SCRIPT" ] || err "script not found: $DNS01_SCRIPT"
-
-
-# 1. DNS A records
-log "running DNS A records setup for provider '$DNS_PROVIDER'..."
-/bin/sh "$RECORDS_SCRIPT"
-
-
-# 2. DNS01 challenge credentials & Kubernetes secret
 if ! kctl get namespace "$KUBE_SECRET_NS" >/dev/null 2>&1; then
     kctl create namespace "$KUBE_SECRET_NS" >/dev/null
 fi
 
-log "running DNS01 challenge setup for provider '$DNS_PROVIDER'..."
-# shellcheck disable=SC1090
-. "$DNS01_SCRIPT"
+found_scripts="false"
+for step_script in "${PROVIDER_DIR}"/*.sh; do
+    [ -f "$step_script" ] || continue
+    found_scripts="true"
+    log "executing $(basename "$step_script") (provider: $DNS_PROVIDER)..."
+    # Run in a subshell so helpers are inherited and 'exit 0' cleanly exits only the step
+    # shellcheck disable=SC1090
+    ( . "$step_script" )
+done
 
+if [ "$found_scripts" = "false" ]; then
+    err "no .sh scripts found in $PROVIDER_DIR"
+fi
+
+log "all steps completed for provider '$DNS_PROVIDER'."
 
 exit 0
