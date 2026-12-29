@@ -90,6 +90,8 @@ resource "kubernetes_persistent_volume" "pv" {
 resource "kubernetes_persistent_volume_claim" "pvc" {
   count = var.cloud_provider == "kob" && var.create_pvc ? 1 : 0
 
+  wait_until_bound = false
+
   metadata {
     namespace = var.namespace
     name      = local.pvc_name
