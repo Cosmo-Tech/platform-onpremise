@@ -157,6 +157,9 @@ services:
       - |
         set -eu
 
+        mkdir -p /tmp/bin
+        export PATH="/tmp/bin:$$PATH"
+
         if ! command -v kubectl >/dev/null 2>&1; then
           case "$$K3S_IMAGE" in
             *:*) ;;
@@ -168,9 +171,19 @@ services:
             aarch64|arm64) kube_arch="arm64" ;;
             *) echo "error: unsupported architecture: $$(uname -m)" >&2; exit 1 ;;
           esac
+          kubectl_url="https://dl.k8s.io/release/$${kubectl_ver}/bin/linux/$${kube_arch}/kubectl"
           echo "[dns-bootstrap] installing kubectl $$kubectl_ver..."
-          curl -fsSL "https://dl.k8s.io/release/$${kubectl_ver}/bin/linux/$${kube_arch}/kubectl" -o /usr/local/bin/kubectl
-          chmod +x /usr/local/bin/kubectl
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL "$$kubectl_url" -o /tmp/bin/kubectl
+          elif command -v wget >/dev/null 2>&1; then
+            wget -qO /tmp/bin/kubectl "$$kubectl_url"
+          elif command -v python3 >/dev/null 2>&1; then
+            python3 -c "import urllib.request; urllib.request.urlretrieve('$$kubectl_url', '/tmp/bin/kubectl')"
+          else
+            echo "error: neither curl, wget, nor python3 found to download kubectl" >&2
+            exit 1
+          fi
+          chmod +x /tmp/bin/kubectl
         fi
 
         echo "[dns-bootstrap] waiting for K3s API on $$KUBE_SERVER..."

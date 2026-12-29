@@ -80,7 +80,6 @@ for step_script in "${PROVIDER_DIR}"/*.sh; do
     [ -f "$step_script" ] || continue
     found_scripts="true"
     log "executing $(basename "$step_script") (provider: $DNS_PROVIDER)..."
-    # Run in a subshell so helpers are inherited and 'exit 0' cleanly exits only the step
     # shellcheck disable=SC1090
     ( . "$step_script" )
 done

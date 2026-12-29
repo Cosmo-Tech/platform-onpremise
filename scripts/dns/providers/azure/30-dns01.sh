@@ -1,92 +1,75 @@
 #!/bin/sh
 set -eu
 
-: "${AWS_DEFAULT_REGION:?Missing AWS_DEFAULT_REGION}"
-: "${AWS_HOSTED_ZONE_ID:?Missing AWS_HOSTED_ZONE_ID}"
+: "${AZURE_TENANT_ID:?Missing AZURE_TENANT_ID}"
+: "${AZURE_SUBSCRIPTION_ID:?Missing AZURE_SUBSCRIPTION_ID}"
+: "${AZURE_DNS_ZONE_RG:?Missing AZURE_DNS_ZONE_RG}"
 
-AWS_CACHE="${DNS_CACHE_DIR:-/tmp}/aws"
-export AWS_DEFAULT_REGION
-export AWS_CONFIG_FILE="${AWS_CACHE}/config"
-export AWS_SHARED_CREDENTIALS_FILE="${AWS_CACHE}/credentials"
-AUTH_MODE_FILE="${AWS_CACHE}/.auth_mode"
+export AZURE_CONFIG_DIR="${DNS_CACHE_DIR:-/tmp}/azure"
+AUTH_MODE_FILE="${AZURE_CONFIG_DIR}/.auth_mode"
 
-aws_auth_mode=""
+azure_auth_mode=""
 if [ -f "$AUTH_MODE_FILE" ]; then
-    aws_auth_mode=$(cat "$AUTH_MODE_FILE")
+    azure_auth_mode=$(cat "$AUTH_MODE_FILE")
 fi
 
-EXISTING_AK=$(get_kube_secret_key "access-key-id")
-EXISTING_SK=$(get_kube_secret_key "secret-access-key")
+EXISTING_CLIENT_ID=$(get_kube_secret_key "client-id")
+EXISTING_SECRET=$(get_kube_secret_key "client-secret")
 
-if [ "$aws_auth_mode" = "iam_dns" ] && [ -n "$EXISTING_AK" ] && [ -n "$EXISTING_SK" ]; then
-    log "DNS01 IAM key already active. Ensuring Kubernetes secret metadata..."
+if [ "$azure_auth_mode" = "sp" ] && [ -n "$EXISTING_CLIENT_ID" ] && [ -n "$EXISTING_SECRET" ]; then
+    log "DNS01 Service Principal already active. Ensuring Kubernetes secret metadata..."
     apply_kube_secret \
-        --from-literal=provider="aws" \
-        --from-literal=access-key-id="$EXISTING_AK" \
-        --from-literal=secret-access-key="$EXISTING_SK" \
-        --from-literal=region="$AWS_DEFAULT_REGION" \
-        --from-literal=hosted-zone-id="$AWS_HOSTED_ZONE_ID" \
-        --from-literal=domain-zone="$CLUSTER_DOMAIN"
+        --from-literal=provider="azure" \
+        --from-literal=client-id="$EXISTING_CLIENT_ID" \
+        --from-literal=client-secret="$EXISTING_SECRET" \
+        --from-literal=domain-zone="$CLUSTER_DOMAIN" \
+        --from-literal=domain-zone-rg="$AZURE_DNS_ZONE_RG" \
+        --from-literal=subscription-id="$AZURE_SUBSCRIPTION_ID" \
+        --from-literal=tenant-id="$AZURE_TENANT_ID"
 
     exit 0
 fi
 
-log "Converging AWS IAM user & DNS01 inline policy..."
-IAM_USER="${CLUSTER_NAME}-dns-challenge"
-if ! aws iam get-user --user-name "$IAM_USER" >/dev/null 2>&1; then
-    aws iam create-user --user-name "$IAM_USER" >/dev/null
+log "Converging Azure AD App Registration & DNS01 role..."
+SP_DISPLAY_NAME="${CLUSTER_NAME}-dns-challenge"
+
+APP_ID=$(az ad app list --filter "displayName eq '${SP_DISPLAY_NAME}'" --query "[0].appId" -o tsv)
+if [ -z "$APP_ID" ]; then
+    APP_ID=$(az ad app create --display-name "$SP_DISPLAY_NAME" --sign-in-audience AzureADMyOrg --query appId -o tsv)
 fi
 
-POLICY_DOC="/tmp/route53-dns01-policy.json"
-cat > "$POLICY_DOC" <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": "route53:GetChange",
-      "Resource": "arn:aws:route53:::change/*"
-    },
-    {
-      "Effect": "Allow",
-      "Action": [
-        "route53:ChangeResourceRecordSets",
-        "route53:ListResourceRecordSets"
-      ],
-      "Resource": "arn:aws:route53:::hostedzone/${AWS_HOSTED_ZONE_ID}"
-    },
-    {
-      "Effect": "Allow",
-      "Action": "route53:ListHostedZonesByName",
-      "Resource": "*"
-    }
-  ]
-}
-EOF
-aws iam put-user-policy \
-    --user-name "$IAM_USER" \
-    --policy-name "dns01-route53-challenge" \
-    --policy-document "file://${POLICY_DOC}" >/dev/null
-rm -f "$POLICY_DOC"
+SP_OBJECT_ID=$(az ad sp list --filter "appId eq '${APP_ID}'" --query "[0].id" -o tsv)
+if [ -z "$SP_OBJECT_ID" ]; then
+    SP_OBJECT_ID=$(az ad sp create --id "$APP_ID" --query id -o tsv)
+fi
 
-OLD_KEYS=$(aws iam list-access-keys --user-name "$IAM_USER" --query "AccessKeyMetadata[].AccessKeyId" --output text)
-for k in $OLD_KEYS; do
-    aws iam delete-access-key --user-name "$IAM_USER" --access-key-id "$k" >/dev/null
-done
+ZONE_ID=$(az network dns zone show --resource-group "$AZURE_DNS_ZONE_RG" --name "$CLUSTER_DOMAIN" --query id -o tsv)
+EXISTING_ROLE=$(az role assignment list --assignee "$SP_OBJECT_ID" --role "DNS Zone Contributor" --scope "$ZONE_ID" --query "[0].id" -o tsv)
+if [ -z "$EXISTING_ROLE" ]; then
+    az role assignment create \
+        --assignee-object-id "$SP_OBJECT_ID" \
+        --assignee-principal-type ServicePrincipal \
+        --role "DNS Zone Contributor" \
+        --scope "$ZONE_ID" >/dev/null
+fi
 
-log "Generating IAM access key for ${IAM_USER}..."
-CREDS=$(aws iam create-access-key --user-name "$IAM_USER" --query "AccessKey.[AccessKeyId,SecretAccessKey]" --output text)
-ACCESS_KEY_ID=$(printf '%s' "$CREDS" | awk '{print $1}')
-SECRET_ACCESS_KEY=$(printf '%s' "$CREDS" | awk '{print $2}')
+if [ -z "$EXISTING_SECRET" ] || [ "$EXISTING_CLIENT_ID" != "$APP_ID" ]; then
+    log "Generating client secret for ${SP_DISPLAY_NAME}..."
+    CLIENT_SECRET=$(az ad app credential reset --id "$APP_ID" --display-name "$SP_DISPLAY_NAME" --years 2 --query password -o tsv)
+else
+    log "Reusing existing client secret from Kubernetes."
+    CLIENT_SECRET="$EXISTING_SECRET"
+fi
 
 apply_kube_secret \
-    --from-literal=provider="aws" \
-    --from-literal=access-key-id="$ACCESS_KEY_ID" \
-    --from-literal=secret-access-key="$SECRET_ACCESS_KEY" \
-    --from-literal=region="$AWS_DEFAULT_REGION" \
-    --from-literal=hosted-zone-id="$AWS_HOSTED_ZONE_ID" \
-    --from-literal=domain-zone="$CLUSTER_DOMAIN"
+    --from-literal=provider="azure" \
+    --from-literal=client-id="$APP_ID" \
+    --from-literal=client-secret="$CLIENT_SECRET" \
+    --from-literal=domain-zone="$CLUSTER_DOMAIN" \
+    --from-literal=domain-zone-rg="$AZURE_DNS_ZONE_RG" \
+    --from-literal=subscription-id="$AZURE_SUBSCRIPTION_ID" \
+    --from-literal=tenant-id="$AZURE_TENANT_ID"
 
-log "AWS Route53 DNS01 bootstrap completed."
+log "Azure DNS01 bootstrap completed."
 
 exit 0

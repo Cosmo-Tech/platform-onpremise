@@ -1,49 +1,26 @@
 #!/bin/sh
 set -eu
 
-: "${AWS_DEFAULT_REGION:?Missing AWS_DEFAULT_REGION}"
-: "${AWS_HOSTED_ZONE_ID:?Missing AWS_HOSTED_ZONE_ID}"
+: "${AZURE_DNS_ZONE_RG:?Missing AZURE_DNS_ZONE_RG}"
 
-AWS_CACHE="${DNS_CACHE_DIR:-/tmp}/aws"
-export AWS_DEFAULT_REGION
-export AWS_CONFIG_FILE="${AWS_CACHE}/config"
-export AWS_SHARED_CREDENTIALS_FILE="${AWS_CACHE}/credentials"
+export AZURE_CONFIG_DIR="${DNS_CACHE_DIR:-/tmp}/azure"
 
-FQDN="${CLUSTER_NAME}.${CLUSTER_DOMAIN}"
+log "Converging Azure DNS A records (${CLUSTER_NAME} & *.${CLUSTER_NAME} in ${CLUSTER_DOMAIN} -> ${CLUSTER_IP})..."
 
-log "Converging AWS Route53 A records (${FQDN} & *.${FQDN} -> ${CLUSTER_IP})..."
+for rec in "$CLUSTER_NAME" "*.${CLUSTER_NAME}"; do
+    az network dns record-set a create \
+        --resource-group "$AZURE_DNS_ZONE_RG" \
+        --zone-name "$CLUSTER_DOMAIN" \
+        --name "$rec" \
+        --ttl 300 >/dev/null
 
-CHANGE_BATCH="/tmp/route53-batch.json"
-cat > "$CHANGE_BATCH" <<EOF
-{
-  "Changes": [
-    {
-      "Action": "UPSERT",
-      "ResourceRecordSet": {
-        "Name": "${FQDN}",
-        "Type": "A",
-        "TTL": 300,
-        "ResourceRecords": [{"Value": "${CLUSTER_IP}"}]
-      }
-    },
-    {
-      "Action": "UPSERT",
-      "ResourceRecordSet": {
-        "Name": "*.${FQDN}",
-        "Type": "A",
-        "TTL": 300,
-        "ResourceRecords": [{"Value": "${CLUSTER_IP}"}]
-      }
-    }
-  ]
-}
-EOF
+    az network dns record-set a update \
+        --resource-group "$AZURE_DNS_ZONE_RG" \
+        --zone-name "$CLUSTER_DOMAIN" \
+        --name "$rec" \
+        --set aRecords="[{\"ipv4Address\":\"${CLUSTER_IP}\"}]" >/dev/null
+done
 
-aws route53 change-resource-record-sets \
-    --hosted-zone-id "$AWS_HOSTED_ZONE_ID" \
-    --change-batch "file://${CHANGE_BATCH}" >/dev/null
-rm -f "$CHANGE_BATCH"
-
-log "AWS Route53 A records converged."
+log "Azure DNS A records converged."
 
 exit 0
