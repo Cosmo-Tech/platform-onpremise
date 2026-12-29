@@ -14,6 +14,7 @@ services:
       - --tls-san=${CLUSTER_IP}
       - --tls-san=${CLUSTER_NAME}.${CLUSTER_DOMAIN}
       - --node-ip=172.28.0.10
+      - --node-external-ip=${CLUSTER_IP}
       - --disable=traefik
       - --default-local-storage-path=/opt/k3s/local-path-provisioner
     privileged: true
