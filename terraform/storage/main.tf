@@ -14,7 +14,7 @@ resource "kubernetes_persistent_volume" "pv" {
 
   metadata {
     name = local.pv_name
-    labels = local.var.persistence_type == "local-path-provisionner" ? {
+    labels = var.persistence_type == "local-path-provisionner" ? {
       "local-path/resource-name" = var.main_name
     } : null
   }
@@ -44,7 +44,7 @@ resource "kubernetes_persistent_volume" "pv" {
     }
 
     dynamic "persistent_volume_source" {
-      for_each = local.var.persistence_type == "local-path-provisionner" ? [1] : []
+      for_each = var.persistence_type == "local-path-provisionner" ? [1] : []
       content {
         local {
           path = "${local.local_path_base_dir}/${local.pv_name}_${var.namespace}_${local.pvc_name}"
@@ -53,7 +53,7 @@ resource "kubernetes_persistent_volume" "pv" {
     }
 
     dynamic "node_affinity" {
-      for_each = local.var.persistence_type == "local-path-provisionner" ? [1] : []
+      for_each = var.persistence_type == "local-path-provisionner" ? [1] : []
       content {
         required {
           node_selector_term {
