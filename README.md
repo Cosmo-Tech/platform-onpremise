@@ -38,7 +38,7 @@
 
 | Host                              | CPU | Memory | Storage | Usage
 |-----------------------------------|-----|--------|---------|----------------------------------------
-| k3s control-plane                 | 1   | 512 Mo | N/A     | Kubernetes control-plane
+| k3s control-plane                 | [requirements](https://docs.k3s.io/installation/requirements?os=debian#hardware) | [requirements](https://docs.k3s.io/installation/requirements?os=debian#hardware) | N/A     | Kubernetes control-plane
 | k3s node cosmotech.com/services   | TO FILL  | TO FILL  | TO FILL  | Cosmo Tech platform services
 | k3s node cosmotech.com/basic      | TO FILL  | TO FILL  | TO FILL   | Cosmo Tech platform simulations
 
