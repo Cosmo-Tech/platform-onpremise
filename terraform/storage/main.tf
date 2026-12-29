@@ -10,7 +10,7 @@ locals {
 
 
 resource "kubernetes_persistent_volume" "pv" {
-  count = var.cloud_provider == "kob" ? 1 : 0
+  count = var.cloud_provider == "kob" && var.persistence_type == "longhorn" ? 1 : 0
 
   metadata {
     name = local.pv_name
@@ -96,13 +96,13 @@ resource "kubernetes_persistent_volume_claim" "pvc" {
   }
 
   spec {
-    access_modes       = kubernetes_persistent_volume.pv[0].spec[0].access_modes
-    storage_class_name = kubernetes_persistent_volume.pv[0].spec[0].storage_class_name
-    volume_name        = kubernetes_persistent_volume.pv[0].metadata[0].name
+    access_modes       = ["ReadWriteOnce"]
+    storage_class_name = var.storage_class_name
+    volume_name        = var.persistence_type == "longhorn" ? kubernetes_persistent_volume.pv[0].metadata[0].name : null
 
     resources {
       requests = {
-        storage = kubernetes_persistent_volume.pv[0].spec[0].capacity.storage
+        storage = "${var.size}Gi"
       }
     }
   }
@@ -114,7 +114,7 @@ resource "kubernetes_persistent_volume_claim" "pvc" {
   }
 
   depends_on = [
-    kubernetes_persistent_volume.pv[0],
+    kubernetes_persistent_volume.pv,
   ]
 }
 
